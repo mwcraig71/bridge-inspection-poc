@@ -1,17 +1,27 @@
-# PowerSync sync rules — defines what data each user's mobile device pulls down
+# PowerSync sync rules — what each user's mobile device pulls down.
+# PowerSync rules: every synced table must have an 'id' PK; data queries must be single-table.
+# Parameters queries can use OR/filters but not JOINs.
 # Reference: https://docs.powersync.com/usage/sync-rules
 
 bucket_definitions:
   # ---------------------------------------------------------------------
-  # global_bridges — every authenticated user pulls all bridges
-  # (small dataset; pre-loaded so the bridge picker works offline)
+  # global_bridges — every authenticated user pulls all bridges.
+  # (Small dataset, pre-loaded for the bridge picker to work offline.)
   # ---------------------------------------------------------------------
   global_bridges:
     data:
       - SELECT * FROM bridges
 
   # ---------------------------------------------------------------------
-  # user_inspections — per-user bucket of inspections they're assigned to
+  # global_profiles — all profiles (small table; simpler than per-user
+  # cross-referencing and relying on app-side filtering for display).
+  # ---------------------------------------------------------------------
+  global_profiles:
+    data:
+      - SELECT * FROM profiles
+
+  # ---------------------------------------------------------------------
+  # user_inspections — inspections the user is assigned to (as TL or ATL)
   # ---------------------------------------------------------------------
   user_inspections:
     parameters: SELECT request.user_id() AS user_id
@@ -22,13 +32,12 @@ bucket_definitions:
            OR atl_user_id = bucket.user_id
 
   # ---------------------------------------------------------------------
-  # inspection_data — section assignments, ratings, defects, photos for
-  # inspections the user is assigned to
+  # inspection_data — per-inspection: section assignments, ratings,
+  # defects, photos. One bucket per assigned inspection.
   # ---------------------------------------------------------------------
   inspection_data:
-    parameters: |
-      SELECT id AS inspection_id
-      FROM inspections
+    parameters: >
+      SELECT id AS inspection_id FROM inspections
       WHERE tl_user_id = request.user_id()
          OR atl_user_id = request.user_id()
     data:
@@ -38,22 +47,7 @@ bucket_definitions:
       - SELECT * FROM photos              WHERE inspection_id = bucket.inspection_id
 
   # ---------------------------------------------------------------------
-  # crew_profiles — profiles of the user themselves + crewmates
-  # (so the UI can show names/roles)
-  # ---------------------------------------------------------------------
-  crew_profiles:
-    parameters: SELECT request.user_id() AS user_id
-    data:
-      - SELECT * FROM profiles WHERE id = bucket.user_id
-      - >
-        SELECT p.* FROM profiles p
-        JOIN inspections i
-          ON (i.tl_user_id = p.id OR i.atl_user_id = p.id)
-        WHERE i.tl_user_id = bucket.user_id
-           OR i.atl_user_id = bucket.user_id
-
-  # ---------------------------------------------------------------------
-  # audit_log — append-only, scoped to the user's actions
+  # user_audit — audit-log entries for the user's own actions
   # ---------------------------------------------------------------------
   user_audit:
     parameters: SELECT request.user_id() AS user_id
